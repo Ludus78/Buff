@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: Buff
+## Notes: Every buff of the game, big in the middle of the screen: self buffs, cooldowns, group buffs (Fortitude, Intellect, Blessings...), food, flasks and elixirs, potions, scrolls, world buffs, XP and camp, and any other buff you get. Tick the ones you want, move them or lock them, show the missing ones greyed. /buff
+## Notes-frFR: Tous les buffs du jeu, en gros au milieu de l'écran : buffs perso, cooldowns, buffs de groupe (Robustesse, Intelligence, Bénédictions...), bouffe, flacons et élixirs, potions, parchemins, buffs de monde, XP et camp, et tout autre buff reçu. Coche ceux que tu veux, déplace-les ou verrouille-les, affiche les manquants grisés. /buff
+## Version: 1.0.0
+## IconTexture: Interface\Icons\Spell_Holy_WordFortitude
+## SavedVariables: CyclopBuffDB
+
+Data.lua
+Core.lua
+Display.lua
+Options.lua
