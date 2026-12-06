@@ -1,5 +1,5 @@
--- Buff: the buffs on the player, matched against Data.lua, the choices, the commands. Display.lua
--- shows the chosen ones big in the middle of the screen, Options.lua is the window to choose them.
+-- Buff: the buffs on the player, matched against Data.lua; each one shown as an icon, as a bar or not
+-- at all, in the player's order; the viewers' settings, the commands. Display.lua and Options.lua show them.
 
 local ADDON, ns = ...
 
@@ -103,28 +103,83 @@ end
 
 -- ---------------------------------------------------------------- choices
 
--- The buffs of Data.lua are on until turned off; those seen in game are off until turned on.
-function ns.Enabled(e)
-	if e.cat == "seen" then return db.on[e.key] == true end
-	return not db.off[e.key]
+-- Like the game's Cooldown Manager: every buff is shown as an icon, as a bar, or not shown. Those of
+-- Data.lua start as icons, those seen in game start not shown.
+ns.MODES = { "icon", "bar", "none" }
+
+function ns.Track(e)
+	local t = db.track[e.key]
+	if t then return t end
+	return e.cat == "seen" and "none" or "icon"
 end
 
-function ns.SetEnabled(e, on)
-	if e.cat == "seen" then
-		db.on[e.key] = on or nil
+function ns.Enabled(e) return ns.Track(e) ~= "none" end
+
+local place = {}
+local function placeOf(e)
+	if not place[e] then
+		for i, x in ipairs(ns.BUFFS) do place[x] = i end
+	end
+	return place[e] or 9999
+end
+
+-- Where a buff sits among those of its category and mode: the player's order, then Data.lua's.
+local function rank(e)
+	return db.order[e.key] or (1000 + placeOf(e))
+end
+
+function ns.Entries(cat, mode)
+	local out = {}
+	for _, e in ipairs(ns.BUFFS) do
+		if e.cat == cat and (mode == nil or ns.Track(e) == mode) then out[#out + 1] = e end
+	end
+	if mode == "none" or mode == nil then
+		if cat == "seen" then
+			table.sort(out, function(a, b) return ns.Name(a) < ns.Name(b) end)
+		else
+			table.sort(out, function(a, b) return placeOf(a) < placeOf(b) end)
+		end
 	else
-		db.off[e.key] = (not on) or nil
+		table.sort(out, function(a, b) return rank(a) < rank(b) end)
+	end
+	return out
+end
+
+-- Put a buff in a mode, before another buff of that mode (or last), and number the whole row again.
+function ns.Move(e, mode, before)
+	if before == e then return end
+	db.track[e.key] = mode
+	if mode ~= "none" then
+		local row = ns.Entries(e.cat, mode)
+		local out = {}
+		for _, x in ipairs(row) do
+			if x ~= e then
+				if x == before then out[#out + 1] = e end
+				out[#out + 1] = x
+			end
+		end
+		if not before or before.cat ~= e.cat or ns.Track(before) ~= mode then out[#out + 1] = e end
+		for i, x in ipairs(out) do db.order[x.key] = i end
 	end
 	ns.Refresh()
 end
 
-function ns.Entries(cat)
-	local out = {}
-	for _, e in ipairs(ns.BUFFS) do
-		if e.cat == cat then out[#out + 1] = e end
-	end
-	if cat == "seen" then table.sort(out, function(a, b) return ns.Name(a) < ns.Name(b) end) end
-	return out
+function ns.SetEnabled(e, on) ns.Move(e, on and "icon" or "none") end
+
+-- Every buff of a category (or a search's) in a mode at once.
+function ns.MoveAll(list, mode)
+	-- Each lands last in its new row: its rank from another mode means nothing there.
+	for _, e in ipairs(list) do db.track[e.key], db.order[e.key] = mode, nil end
+	ns.Refresh()
+end
+
+-- Buffs a player can be missing: group, food, flasks, XP. Each one can be left out of it.
+ns.CAN_MISS = { group = true, food = true, flask = true, xp = true }
+
+function ns.Alerts(e) return ns.CAN_MISS[e.cat] == true and not db.notMissing[e.key] end
+function ns.SetAlerts(e, on)
+	db.notMissing[e.key] = (not on) or nil
+	ns.Refresh()
 end
 
 local catOrder = {}
@@ -142,8 +197,8 @@ local function auraAt(i)
 	end
 end
 
--- The chosen buffs on the player: { entry, icon, duration, expires, count, index }, one per buff, in
--- the categories' order; and whether some aura could not be read (secret).
+-- The shown buffs on the player: { entry, icon, duration, expires, count, index }, one per buff;
+-- and whether some aura could not be read (secret).
 function ns.Active()
 	local found, secret = {}, false
 	for i = 1, 40 do
@@ -172,36 +227,33 @@ function ns.Active()
 			end
 		end
 	end
-	local list = {}
-	for _, v in pairs(found) do list[#list + 1] = v end
-	return list, secret, found
+	return found, secret
 end
 
--- In the categories' order, then Data.lua's.
-local place = {}
+-- By category, then the player's order inside it.
 function ns.Sort(list)
-	if not next(place) then
-		for i, e in ipairs(ns.BUFFS) do place[e] = i end
-	end
 	table.sort(list, function(a, b)
 		local ca, cb = catOrder[a.entry.cat] or 99, catOrder[b.entry.cat] or 99
 		if ca ~= cb then return ca < cb end
-		return (place[a.entry] or 9999) < (place[b.entry] or 9999)
+		return rank(a.entry) < rank(b.entry)
 	end)
 	return list
 end
 
--- What to show: the chosen buffs on, then (option) the chosen buffs missing, greyed. Only those a
--- player can have: the missing ones are only the known categories' group, food and flasks.
-local MISSING = { group = true, food = true, flask = true, xp = true }
-
-function ns.Shown()
-	local list, secret, found = ns.Active()
+-- What a viewer ("icon" or "bar") shows: its buffs on, then (its option) its buffs missing, greyed.
+-- `found` and `secret`: ns.Active()'s, when the caller read the auras already.
+function ns.Shown(mode, found, secret)
+	if not found then found, secret = ns.Active() end
+	local list = {}
+	for _, s in pairs(found) do
+		if ns.Track(s.entry) == mode then list[#list + 1] = s end
+	end
 	ns.Sort(list)
-	if db.missing and not secret then
+	local opts = ns.ViewerOptions(mode)
+	if opts.missing and not secret then
 		local missing = {}
 		for _, e in ipairs(ns.BUFFS) do
-			if MISSING[e.cat] and ns.Enabled(e) and not found[e.key] and not db.notMissing[e.key] then
+			if ns.Track(e) == mode and ns.Alerts(e) and not found[e.key] then
 				missing[#missing + 1] = { entry = e, icon = ns.Icon(e), missing = true, duration = 0, expires = 0, count = 0 }
 			end
 		end
@@ -211,19 +263,36 @@ function ns.Shown()
 	return list
 end
 
--- Test mode: the first chosen buff of every category, as if on, with made-up times.
-function ns.Sample()
+-- Test and edit mode: the viewer's first buffs of every category, as if on, with made-up times; a
+-- few stand-ins when it has none, so it can still be placed.
+function ns.Sample(mode)
 	local list, now = {}, GetTime and GetTime() or 0
+	local function add(e, i)
+		local d = 60 * i
+		list[#list + 1] = { entry = e, icon = ns.Icon(e), duration = d, expires = now + d * 0.7, count = i % 3 == 0 and 3 or 0, fake = true }
+	end
 	for i, c in ipairs(ns.CATEGORIES) do
-		for _, e in ipairs(ns.Entries(c.key)) do
-			if ns.Enabled(e) then
-				local d = 60 * i
-				list[#list + 1] = { entry = e, icon = ns.Icon(e), duration = d, expires = now + d * 0.7, count = i % 3 == 0 and 3 or 0, fake = true }
-				break
-			end
+		local row = ns.Entries(c.key, mode)
+		if row[1] then add(row[1], i) end
+	end
+	if #list == 0 then
+		for i, c in ipairs(ns.CATEGORIES) do
+			local e = ns.Entries(c.key)[1]
+			if e and i <= 3 then add(e, i) end
 		end
 	end
 	return list
+end
+
+-- A viewer's settings, like the Edit Mode's for the Cooldown Manager.
+local DEFAULTS = {
+	icon = { size = 56, spacing = 8, perRow = 10, vertical = false, alpha = 100, timer = true, missing = false },
+	bar = { width = 220, height = 24, spacing = 3, alpha = 100, timer = true, name = true, icon = true, up = false, missing = false },
+}
+ns.DEFAULTS = DEFAULTS
+
+function ns.ViewerOptions(mode)
+	return db[mode == "bar" and "bars" or "icons"]
 end
 
 -- ---------------------------------------------------------------- refresh
@@ -233,77 +302,170 @@ function ns.Refresh()
 	if ns.Options then ns.Options.Refresh() end
 end
 
+-- Edit mode: the viewers show themselves (with stand-ins), framed, and are dragged.
+function ns.Editing() return db.locked == false end
+
 -- ---------------------------------------------------------------- words
 
 local fr = GetLocale() == "frFR"
 ns.fr = fr
 ns.L = fr and {
-	title = "Buff",
-	help = "/buff : options · /buff lock · /buff test · /buff reset (position)",
-	locked = "verrouillé : les buffs ne bougent plus et laissent passer les clics.",
-	unlocked = "déverrouillé : glisse le cadre pour le déplacer, /buff lock pour le figer.",
-	testOn = "mode test : un buff de chaque catégorie. /buff test pour l'arrêter.",
+	title = "Réglages des buffs",
+	help = "/buff : réglages · /buff edit : mode édition · /buff test · /buff reset (positions)",
+	locked = "mode édition fermé : les buffs ne bougent plus et laissent passer les clics.",
+	unlocked = "mode édition : glisse les cadres pour les placer, /buff edit pour le fermer.",
+	testOn = "mode test : des buffs factices dans chaque afficheur. /buff test pour l'arrêter.",
 	testOff = "mode test arrêté.",
-	reset = "position remise au centre.",
-	lock = "Verrouiller",
-	missing = "Montrer les manquants (groupe, bouffe, flacons, XP), grisés",
-	size = "Taille : %d",
-	all = "Tout",
-	none = "Rien",
-	search = "Chercher",
+	reset = "positions remises au centre.",
+	icons = "Buffs suivis",
+	bars = "Barres suivies",
+	none = "Non affichés",
+	iconsTip = "En gros au milieu de l'écran, en icônes.",
+	barsTip = "En barres qui se vident, avec le nom.",
+	noneTip = "Glisse un buff vers le haut pour le suivre.",
+	dropHere = "Glisse un buff ici",
+	empty = "Aucun",
+	showAll = "Tout suivre",
+	hideAll = "Ne rien suivre",
+	search = "Chercher un buff",
+	results = "Résultats",
+	display = "Affichage",
+	editMode = "Mode édition",
+	editOn = "Fermer l'édition",
 	test = "Test",
-	drag = "Buff : glisse pour déplacer",
-	count = "%d / %d choisis",
-	noneSeen = "Les buffs que tu reçois et que l'addon ne connaît pas arrivent ici.",
+	size = "Taille",
+	spacing = "Espacement",
+	perRow = "Par ligne",
+	alpha = "Opacité",
+	width = "Largeur",
+	height = "Hauteur",
+	orient = "Sens",
+	horizontal = "Horizontal",
+	vertical = "Vertical",
+	grow = "Pousse",
+	growDown = "Vers le bas",
+	growUp = "Vers le haut",
+	timer = "Minuteur",
+	name = "Nom",
+	icon = "Icône",
+	missing = "Montrer les manquants",
+	alerts = "Alerte si manquant",
+	asIcon = "Suivre en icône",
+	asBar = "Suivre en barre",
+	asNone = "Ne pas afficher",
 	missingTip = "Manquant",
 	clickTip = "Clic droit : ne plus le montrer manquant",
+	dragTip = "Glisser : déplacer · Clic droit : options",
+	noneSeen = "Les buffs que tu reçois et que l'addon ne connaît pas arrivent ici.",
 }
 	or {
-		title = "Buff",
-		help = "/buff: options · /buff lock · /buff test · /buff reset (position)",
-		locked = "locked: the buffs stay put and let clicks through.",
-		unlocked = "unlocked: drag the frame to move it, /buff lock to fix it.",
-		testOn = "test mode: one buff of every category. /buff test to stop it.",
+		title = "Buff settings",
+		help = "/buff: settings · /buff edit: edit mode · /buff test · /buff reset (positions)",
+		locked = "edit mode closed: the buffs stay put and let clicks through.",
+		unlocked = "edit mode: drag the frames to place them, /buff edit to close it.",
+		testOn = "test mode: stand-in buffs in every viewer. /buff test to stop it.",
 		testOff = "test mode off.",
-		reset = "position back in the middle.",
-		lock = "Lock",
-		missing = "Show the missing ones (group, food, flasks, XP), greyed",
-		size = "Size: %d",
-		all = "All",
-		none = "None",
-		search = "Search",
+		reset = "positions back in the middle.",
+		icons = "Tracked buffs",
+		bars = "Tracked bars",
+		none = "Not displayed",
+		iconsTip = "Big in the middle of the screen, as icons.",
+		barsTip = "As draining bars, with their name.",
+		noneTip = "Drag a buff up to track it.",
+		dropHere = "Drag a buff here",
+		empty = "None",
+		showAll = "Track all",
+		hideAll = "Track none",
+		search = "Search a buff",
+		results = "Results",
+		display = "Display",
+		editMode = "Edit mode",
+		editOn = "Close edit mode",
 		test = "Test",
-		drag = "Buff: drag to move",
-		count = "%d / %d chosen",
-		noneSeen = "The buffs you get that the addon does not know land here.",
+		size = "Size",
+		spacing = "Spacing",
+		perRow = "Per row",
+		alpha = "Opacity",
+		width = "Width",
+		height = "Height",
+		orient = "Orientation",
+		horizontal = "Horizontal",
+		vertical = "Vertical",
+		grow = "Grows",
+		growDown = "Down",
+		growUp = "Up",
+		timer = "Timer",
+		name = "Name",
+		icon = "Icon",
+		missing = "Show the missing ones",
+		alerts = "Alert when missing",
+		asIcon = "Track as icon",
+		asBar = "Track as bar",
+		asNone = "Do not display",
 		missingTip = "Missing",
 		clickTip = "Right-click: stop showing it as missing",
+		dragTip = "Drag: move · Right-click: options",
+		noneSeen = "The buffs you get that the addon does not know land here.",
 	}
 
 function ns.CategoryName(c) return fr and c.fr or c.en end
 
 -- ---------------------------------------------------------------- commands
 
+local function setEditing(on)
+	db.locked = not on
+	say(on and ns.L.unlocked or ns.L.locked)
+	ns.Refresh()
+end
+ns.SetEditing = setEditing
+
 SLASH_CYCLOPBUFF1, SLASH_CYCLOPBUFF2 = "/buff", "/cbuff"
 SlashCmdList.CYCLOPBUFF = function(msg)
 	local cmd = strlower(strtrim(msg or ""))
 	if cmd == "" or cmd == "options" or cmd == "show" then
 		if ns.Options then ns.Options.Toggle() end
-	elseif cmd == "lock" or cmd == "unlock" then
-		if cmd == "lock" then db.locked = true elseif cmd == "unlock" then db.locked = false end
-		say(db.locked and ns.L.locked or ns.L.unlocked)
-		ns.Refresh()
+	elseif cmd == "edit" then
+		setEditing(not ns.Editing())
+	elseif cmd == "lock" then
+		setEditing(false)
+	elseif cmd == "unlock" then
+		setEditing(true)
 	elseif cmd == "test" then
 		ns.test = not ns.test
 		say(ns.test and ns.L.testOn or ns.L.testOff)
 		ns.Refresh()
 	elseif cmd == "reset" then
-		db.pos = nil
+		db.pos, db.barPos = nil, nil
 		if ns.Display then ns.Display.Place() end
 		say(ns.L.reset)
 	else
 		say(ns.L.help)
 	end
+end
+
+-- ---------------------------------------------------------------- saved variables
+
+-- 1.0.0 kept `off` (Data.lua's buffs turned off), `on` (seen ones turned on), `size` and `missing`:
+-- they become the modes and the icons' settings, nothing the player chose is lost.
+function ns.Upgrade(saved)
+	saved.track = saved.track or {}
+	saved.order = saved.order or {}
+	saved.seen = saved.seen or {}
+	saved.notMissing = saved.notMissing or {}
+	for key in pairs(saved.off or {}) do saved.track[key] = saved.track[key] or "none" end
+	for key in pairs(saved.on or {}) do saved.track[key] = saved.track[key] or "icon" end
+	saved.off, saved.on = nil, nil
+	for _, mode in ipairs({ "icon", "bar" }) do
+		local k = mode == "bar" and "bars" or "icons"
+		saved[k] = saved[k] or {}
+		for name, value in pairs(DEFAULTS[mode]) do
+			if saved[k][name] == nil then saved[k][name] = value end
+		end
+	end
+	if saved.size then saved.icons.size, saved.size = saved.size, nil end
+	if saved.missing ~= nil then saved.icons.missing, saved.missing = saved.missing, nil end
+	if saved.locked == nil then saved.locked = true end
+	return saved
 end
 
 -- ---------------------------------------------------------------- events
@@ -314,14 +476,8 @@ for _, event in ipairs({ "PLAYER_LOGIN", "UNIT_AURA", "PLAYER_ENTERING_WORLD" })
 end
 events:SetScript("OnEvent", function(_, event, unit)
 	if event == "PLAYER_LOGIN" then
-		CyclopBuffDB = CyclopBuffDB or {}
+		CyclopBuffDB = ns.Upgrade(CyclopBuffDB or {})
 		db = CyclopBuffDB
-		db.off = db.off or {}
-		db.on = db.on or {}
-		db.seen = db.seen or {}
-		db.notMissing = db.notMissing or {}
-		db.size = db.size or 56
-		if db.locked == nil then db.locked = true end
 		ns.db = db
 		for _, e in ipairs(ns.BUFFS) do index(e) end
 		for key, s in pairs(db.seen) do
@@ -333,7 +489,8 @@ events:SetScript("OnEvent", function(_, event, unit)
 	elseif not db then
 		return
 	elseif event == "UNIT_AURA" then
-		if unit == "player" then ns.Refresh() end
+		-- Only the viewers: the window lists choices, not the auras on.
+		if unit == "player" and ns.Display then ns.Display.Update() end
 	else
 		ns.Refresh()
 	end
