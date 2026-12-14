@@ -97,7 +97,11 @@ function Viewer:Hook(w)
 	w:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	w:SetScript("OnMouseUp", function(item, button)
 		if button == "RightButton" and item.data and item.data.missing then
-			ns.SetAlerts(item.data.entry, false)
+			local e = item.data.entry
+			ns.SetAlerts(e, false)
+			-- Its icon is gone, so the way back is said, and /buff opens on its category.
+			ns.say(string.format(ns.L.silenced, ns.Name(e), ns.L.alerts))
+			if ns.Options and ns.Options.Focus then ns.Options.Focus(e.cat) end
 		end
 	end)
 end
@@ -301,11 +305,11 @@ end
 
 -- ---------------------------------------------------------------- both
 
-function Viewer:Update(found, secret)
+function Viewer:Update(found, secret, has)
 	local o = ns.ViewerOptions(self.mode)
 	local editing = ns.Editing()
 	-- Its real buffs; stand-ins in test mode, or in edit mode while it has none to be placed by.
-	local live = ns.test and {} or ns.Shown(self.mode, found, secret)
+	local live = ns.test and {} or ns.Shown(self.mode, found, secret, has)
 	self.shown = (ns.test or (editing and #live == 0)) and ns.Sample(self.mode) or live
 	local now = GetTime and GetTime() or 0
 	if self.mode == "bar" then layBars(self, o, now) else layIcons(self, o, now) end
@@ -347,8 +351,8 @@ function ns.Display.Place()
 end
 
 function ns.Display.Update()
-	local found, secret = ns.Active() -- the auras, read once for both viewers
-	for _, v in pairs(viewers) do v:Update(found, secret) end
+	local found, secret, has = ns.Active() -- the auras, read once for both viewers
+	for _, v in pairs(viewers) do v:Update(found, secret, has) end
 end
 
 function ns.Display.Count(mode) return #viewers[mode or "icon"].shown end

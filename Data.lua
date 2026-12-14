@@ -18,6 +18,18 @@ ns.CATEGORIES = {
 	{ key = "seen", fr = "Autres (vus en jeu)", en = "Others (seen in game)" },
 }
 
+-- A buff can be "missing" (Core.lua's CAN_MISS categories). Its fields for that:
+--   slot      buffs that stand for one another: any one on, none of them is missing, and only the
+--             first is shown missing (Fortitude or its Prayer; any food; any flask).
+--   alert     shown missing on a new install (1.1.2+) without being ticked: `true` for everyone (a
+--             consumable), or the classes that cast it. The rest are only shown missing when ticked,
+--             so nobody sees greyed buffs that no class of theirs gives.
+--   minLevel  a flask needs level 50 to drink (its item's "Requires Level 50").
+--   leveling  only while the player can still gain XP (below the level cap).
+-- Not by default: talents (Divine Spirit, Kings, Trueshot), situational buffs (Shadow Protection,
+-- Thorns, Dampen/Amplify), totems and the imp's Blood Pact (dropped or lost without the player's say),
+-- and a paladin's blessings (one per target, so any default would be wrong for half the group).
+
 local B = {}
 local function add(cat, key, name, ids, extra)
 	local e = extra or {}
@@ -64,17 +76,17 @@ add("cd", "innervate", "Innervate", { 29166 })
 add("cd", "power_infusion", "Power Infusion", { 10060 })
 
 -- ---------------------------------------------------------------- group buffs
-add("group", "fortitude", "Power Word: Fortitude", { 1243, 1244, 1245, 2791, 10937, 10938 })
-add("group", "prayer_fortitude", "Prayer of Fortitude", { 21562, 21564 })
-add("group", "divine_spirit", "Divine Spirit", { 14752, 14818, 14819, 27841 })
-add("group", "prayer_spirit", "Prayer of Spirit", { 27681 })
+add("group", "fortitude", "Power Word: Fortitude", { 1243, 1244, 1245, 2791, 10937, 10938 }, { slot = "stamina", alert = { PRIEST = true } })
+add("group", "prayer_fortitude", "Prayer of Fortitude", { 21562, 21564 }, { slot = "stamina" })
+add("group", "divine_spirit", "Divine Spirit", { 14752, 14818, 14819, 27841 }, { slot = "spirit" })
+add("group", "prayer_spirit", "Prayer of Spirit", { 27681 }, { slot = "spirit" })
 add("group", "shadow_protection", "Shadow Protection", { 976, 10957, 10958, 27683 })
-add("group", "arcane_intellect", "Arcane Intellect", { 1459, 1460, 1461, 10156, 10157 })
-add("group", "arcane_brilliance", "Arcane Brilliance", { 23028 })
+add("group", "arcane_intellect", "Arcane Intellect", { 1459, 1460, 1461, 10156, 10157 }, { slot = "intellect", alert = { MAGE = true } })
+add("group", "arcane_brilliance", "Arcane Brilliance", { 23028 }, { slot = "intellect" })
 add("group", "dampen_magic", "Dampen Magic", { 604, 8450, 8451, 10173, 10174 })
 add("group", "amplify_magic", "Amplify Magic", { 1008, 8455, 10169, 10170 })
-add("group", "mark_wild", "Mark of the Wild", { 1126, 5232, 6756, 5234, 8907, 9884, 9885 })
-add("group", "gift_wild", "Gift of the Wild", { 21849, 21850 })
+add("group", "mark_wild", "Mark of the Wild", { 1126, 5232, 6756, 5234, 8907, 9884, 9885 }, { slot = "wild", alert = { DRUID = true } })
+add("group", "gift_wild", "Gift of the Wild", { 21849, 21850 }, { slot = "wild" })
 add("group", "thorns", "Thorns", { 467, 782, 1075, 8914, 9756, 9910 })
 add("group", "might", "Blessing of Might", { 19740, 19834, 19835, 19836, 19837, 19838, 25291, 25782, 25916 })
 add("group", "wisdom", "Blessing of Wisdom", { 19742, 19850, 19852, 19853, 19854, 25290, 25894, 25918 })
@@ -82,10 +94,10 @@ add("group", "kings", "Blessing of Kings", { 20217, 25898 })
 add("group", "salvation", "Blessing of Salvation", { 1038, 25895 })
 add("group", "light", "Blessing of Light", { 19977, 19978, 19979, 25890 })
 add("group", "sanctuary", "Blessing of Sanctuary", { 20911, 20912, 20913, 20914, 25899 })
-add("group", "devotion_aura", "Devotion Aura", { 465, 10290, 643, 10291, 1032, 10292, 10293 })
-add("group", "retribution_aura", "Retribution Aura", { 7294, 10298, 10299, 10300, 10301 })
-add("group", "concentration_aura", "Concentration Aura", { 19746 })
-add("group", "battle_shout", "Battle Shout", { 6673, 5242, 6192, 11549, 11550, 11551, 25289 })
+add("group", "devotion_aura", "Devotion Aura", { 465, 10290, 643, 10291, 1032, 10292, 10293 }, { slot = "paladin_aura", alert = { PALADIN = true } })
+add("group", "retribution_aura", "Retribution Aura", { 7294, 10298, 10299, 10300, 10301 }, { slot = "paladin_aura" })
+add("group", "concentration_aura", "Concentration Aura", { 19746 }, { slot = "paladin_aura" })
+add("group", "battle_shout", "Battle Shout", { 6673, 5242, 6192, 11549, 11550, 11551, 25289 }, { alert = { WARRIOR = true } })
 add("group", "trueshot_aura", "Trueshot Aura", { 19506, 20905, 20906 })
 add("group", "strength_earth", "Strength of Earth", { 8076, 8162, 8163, 10441, 25362 })
 add("group", "grace_air", "Grace of Air", { 8836, 10626, 25360 })
@@ -95,19 +107,20 @@ add("group", "blood_pact", "Blood Pact", { 6307, 7804, 7805, 11766, 11767 })
 -- ---------------------------------------------------------------- food
 -- Well Fed by its name in each language and by the Forever XP food's icon, as OutlawRoad finds it.
 add("food", "well_fed", "Well Fed", { 19705, 19706, 19708, 19709, 19710, 19711, 24799, 25661 }, {
+	slot = "food", alert = true,
 	names = { "well fed", "bien nourri", "wohlgenährt", "bien alimentado", "сытость" },
 	icons = { 133943, 136000 },
 })
-add("food", "squid", "Grilled Squid", { 18192 })
-add("food", "nightfin", "Nightfin Soup", { 18194 })
-add("food", "tuber", "Runn Tum Tuber Surprise", { 22730 })
-add("food", "sunfruit", "Blessed Sunfruit", { 18125 })
+add("food", "squid", "Grilled Squid", { 18192 }, { slot = "food" })
+add("food", "nightfin", "Nightfin Soup", { 18194 }, { slot = "food" })
+add("food", "tuber", "Runn Tum Tuber Surprise", { 22730 }, { slot = "food" })
+add("food", "sunfruit", "Blessed Sunfruit", { 18125 }, { slot = "food" })
 
 -- ---------------------------------------------------------------- flasks and elixirs
-add("flask", "flask_titans", "Flask of the Titans", { 17626 })
-add("flask", "flask_power", "Flask of Supreme Power", { 17628 })
-add("flask", "flask_wisdom", "Flask of Distilled Wisdom", { 17627 })
-add("flask", "flask_chromatic", "Flask of Chromatic Resistance", { 17629 })
+add("flask", "flask_titans", "Flask of the Titans", { 17626 }, { slot = "flask", alert = { WARRIOR = true, ROGUE = true, HUNTER = true }, minLevel = 50 })
+add("flask", "flask_power", "Flask of Supreme Power", { 17628 }, { slot = "flask", alert = { MAGE = true, WARLOCK = true }, minLevel = 50 })
+add("flask", "flask_wisdom", "Flask of Distilled Wisdom", { 17627 }, { slot = "flask", alert = { PRIEST = true, DRUID = true, PALADIN = true, SHAMAN = true }, minLevel = 50 })
+add("flask", "flask_chromatic", "Flask of Chromatic Resistance", { 17629 }, { slot = "flask" })
 add("flask", "mongoose", "Elixir of the Mongoose", { 17538 })
 add("flask", "giants", "Elixir of Giants", { 11405 })
 add("flask", "brute_force", "Elixir of Brute Force", { 17537 })
@@ -172,6 +185,7 @@ add("world", "dmf", "Sayge's Dark Fortune", { 23768, 23736, 23766, 23738, 23737,
 
 -- ---------------------------------------------------------------- XP and camp (Forever)
 add("xp", "well_rested", "Well-Rested", { 429959, 429960, 430947 }, {
+	alert = true, leveling = true,
 	names = { "well-rested", "well rested", "bien reposé" },
 	words = { "sleeping bag", "couchage", "schlafsack", "saco de dormir", "bolsa de dormir" },
 })

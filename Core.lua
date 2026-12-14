@@ -176,9 +176,40 @@ end
 -- Buffs a player can be missing: group, food, flasks, XP. Each one can be left out of it.
 ns.CAN_MISS = { group = true, food = true, flask = true, xp = true }
 
-function ns.Alerts(e) return ns.CAN_MISS[e.cat] == true and not db.notMissing[e.key] end
+-- The player's class token and level, read when asked (the save is shared by every character).
+local function classToken()
+	if not UnitClass then return nil end
+	local _, token = UnitClass("player")
+	return token
+end
+
+local function level()
+	return UnitLevel and ns.Open(UnitLevel("player")) or 0
+end
+
+-- Shown missing without being ticked (a new install): Data.lua's `alert`, for this class and level.
+function ns.AlertsByDefault(e)
+	local a = e.alert
+	if not (a == true or (type(a) == "table" and a[classToken() or ""])) then return false end
+	if e.minLevel and level() < e.minLevel then return false end
+	-- The cap from the client; 60 (classic era's) when it does not say.
+	local cap = GetMaxPlayerLevel and ns.Open(GetMaxPlayerLevel()) or 60
+	if e.leveling and level() >= cap then return false end
+	return true
+end
+
+-- Before 1.1.2 (`db.byClass` nil) every buff of CAN_MISS was shown missing once the option was on;
+-- a save from then keeps that. Since, only the ones of the player's class and the consumables, plus
+-- those ticked by hand (`db.missingOn`).
+function ns.Alerts(e)
+	if ns.CAN_MISS[e.cat] ~= true or db.notMissing[e.key] then return false end
+	if not db.byClass then return true end
+	return db.missingOn[e.key] == true or ns.AlertsByDefault(e)
+end
+
 function ns.SetAlerts(e, on)
 	db.notMissing[e.key] = (not on) or nil
+	db.missingOn[e.key] = on or nil
 	ns.Refresh()
 end
 
@@ -198,9 +229,10 @@ local function auraAt(i)
 end
 
 -- The shown buffs on the player: { entry, icon, duration, expires, count, index }, one per buff;
--- and whether some aura could not be read (secret).
+-- whether some aura could not be read (secret); and every slot (or key) on, shown or not, so a
+-- Prayer of Fortitude not displayed still covers a missing Fortitude.
 function ns.Active()
-	local found, secret = {}, false
+	local found, secret, has = {}, false, {}
 	for i = 1, 40 do
 		local a = auraAt(i)
 		if not a then break end
@@ -212,6 +244,7 @@ function ns.Active()
 				secret = true
 			else
 				local e = match(id, type(name) == "string" and name or nil, icon)
+				if e then has[e.slot or e.key] = true end
 				if e and ns.Enabled(e) then
 					local expires = ns.Open(a.expirationTime) or 0
 					local old = found[e.key]
@@ -227,7 +260,7 @@ function ns.Active()
 			end
 		end
 	end
-	return found, secret
+	return found, secret, has
 end
 
 -- By category, then the player's order inside it.
@@ -241,9 +274,13 @@ function ns.Sort(list)
 end
 
 -- What a viewer ("icon" or "bar") shows: its buffs on, then (its option) its buffs missing, greyed.
--- `found` and `secret`: ns.Active()'s, when the caller read the auras already.
-function ns.Shown(mode, found, secret)
-	if not found then found, secret = ns.Active() end
+-- `found`, `secret` and `has`: ns.Active()'s, when the caller read the auras already.
+function ns.Shown(mode, found, secret, has)
+	if not found then found, secret, has = ns.Active() end
+	if not has then
+		has = {}
+		for _, s in pairs(found) do has[s.entry.slot or s.entry.key] = true end
+	end
 	local list = {}
 	for _, s in pairs(found) do
 		if ns.Track(s.entry) == mode then list[#list + 1] = s end
@@ -251,9 +288,12 @@ function ns.Shown(mode, found, secret)
 	ns.Sort(list)
 	local opts = ns.ViewerOptions(mode)
 	if opts.missing and not secret then
-		local missing = {}
+		-- One per slot: no buff of it on, the first that alerts stands for the others.
+		local missing, slots = {}, {}
 		for _, e in ipairs(ns.BUFFS) do
-			if ns.Track(e) == mode and ns.Alerts(e) and not found[e.key] then
+			local slot = e.slot or e.key
+			if ns.Track(e) == mode and not has[slot] and not slots[slot] and ns.Alerts(e) then
+				slots[slot] = true
 				missing[#missing + 1] = { entry = e, icon = ns.Icon(e), missing = true, duration = 0, expires = 0, count = 0 }
 			end
 		end
@@ -357,6 +397,8 @@ ns.L = fr and {
 	clickTip = "Clic droit : ne plus le montrer manquant",
 	dragTip = "Glisser : déplacer · Clic droit : options",
 	noneSeen = "Les buffs que tu reçois et que l'addon ne connaît pas arrivent ici.",
+	welcome = "|cffffd200/buff|r ouvre sa fenêtre : choisis les buffs affichés en gros au milieu de l'écran. Ceux qui te manquent (les tiens à lancer, bouffe, flacon) y sont grisés.",
+	silenced = "%s n'est plus montré manquant. Pour annuler : |cffffd200/buff|r, clic droit sur le buff, coche « %s ».",
 }
 	or {
 		title = "Buff settings",
@@ -406,6 +448,8 @@ ns.L = fr and {
 		clickTip = "Right-click: stop showing it as missing",
 		dragTip = "Drag: move · Right-click: options",
 		noneSeen = "The buffs you get that the addon does not know land here.",
+		welcome = "|cffffd200/buff|r opens its window: choose which buffs show big in the middle of the screen. The ones you are missing (yours to cast, food, flask) show there greyed.",
+		silenced = "%s is no longer shown as missing. To undo: |cffffd200/buff|r, right-click the buff, tick \"%s\".",
 	}
 
 function ns.CategoryName(c) return fr and c.fr or c.en end
@@ -447,7 +491,14 @@ end
 
 -- 1.0.0 kept `off` (Data.lua's buffs turned off), `on` (seen ones turned on), `size` and `missing`:
 -- they become the modes and the icons' settings, nothing the player chose is lost.
-function ns.Upgrade(saved)
+-- A new install (`fresh`) shows the icons' missing ones, those of the player's class (`byClass`);
+-- an older save keeps what it had.
+function ns.Upgrade(saved, fresh)
+	if fresh then
+		saved.byClass = true
+		saved.icons = { missing = true }
+	end
+	saved.missingOn = saved.missingOn or {}
 	saved.track = saved.track or {}
 	saved.order = saved.order or {}
 	saved.seen = saved.seen or {}
@@ -476,7 +527,7 @@ for _, event in ipairs({ "PLAYER_LOGIN", "UNIT_AURA", "PLAYER_ENTERING_WORLD" })
 end
 events:SetScript("OnEvent", function(_, event, unit)
 	if event == "PLAYER_LOGIN" then
-		CyclopBuffDB = ns.Upgrade(CyclopBuffDB or {})
+		CyclopBuffDB = ns.Upgrade(CyclopBuffDB or {}, CyclopBuffDB == nil)
 		db = CyclopBuffDB
 		ns.db = db
 		for _, e in ipairs(ns.BUFFS) do index(e) end
@@ -486,6 +537,13 @@ events:SetScript("OnEvent", function(_, event, unit)
 		if ns.Display then ns.Display.Build() end
 		if ns.Options then ns.Options.Build() end
 		ns.Refresh()
+		-- The first login, then once per new version: what it is and how to open it.
+		local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+		local version = getMeta and getMeta(ADDON, "Version") or "?"
+		if db.welcomed ~= version then
+			db.welcomed = version
+			say(ns.L.welcome)
+		end
 	elseif not db then
 		return
 	elseif event == "UNIT_AURA" then

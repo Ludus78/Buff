@@ -556,6 +556,13 @@ function ns.Options.Build()
 	frame:Hide()
 end
 
+-- The category the window opens on next (a buff just silenced from the screen: where to undo it).
+function ns.Options.Focus(cat)
+	if frame and frame:IsShown() then return end
+	current = cat
+	if search then search:SetText("") end
+end
+
 function ns.Options.Toggle()
 	if not frame then return end
 	frame:SetShown(not frame:IsShown()) -- OnShow refreshes it
