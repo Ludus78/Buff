@@ -220,12 +220,15 @@ for i, c in ipairs(ns.CATEGORIES) do catOrder[c.key] = i end
 
 local function auraAt(i)
 	if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-		return C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
+		return pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
 	end
 	if UnitBuff then
-		local name, icon, count, _, duration, expires, _, _, _, id = UnitBuff("player", i)
-		if name then return { name = name, icon = icon, applications = count, duration = duration, expirationTime = expires, spellId = id } end
+		local ok, name, icon, count, _, duration, expires, _, _, _, id = pcall(UnitBuff, "player", i)
+		if not ok then return false, nil end
+		if name then return true, { name = name, icon = icon, applications = count, duration = duration, expirationTime = expires, spellId = id } end
+		return true, nil
 	end
+	return true, nil
 end
 
 -- The shown buffs on the player: { entry, icon, duration, expires, count, index }, one per buff;
@@ -234,7 +237,11 @@ end
 function ns.Active()
 	local found, secret, has = {}, false, {}
 	for i = 1, 40 do
-		local a = auraAt(i)
+		local ok, a = auraAt(i)
+		if not ok then
+			secret = true
+			break
+		end
 		if not a then break end
 		if issecretvalue and issecretvalue(a) then
 			secret = true
@@ -345,114 +352,48 @@ end
 -- Edit mode: the viewers show themselves (with stand-ins), framed, and are dragged.
 function ns.Editing() return db.locked == false end
 
+-- Optional alert sound played once per buff expiration when time left drops under 10s.
+local warnedExpire = {}
+local EXPIRING_SOUND = (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 8959
+
+function ns.NotifyExpiring(entry, expires)
+	if not (db and db.sound and entry and expires and expires > 0) then return end
+	local stamp = math.floor(expires + 0.5)
+	if warnedExpire[entry.key] == stamp then return end
+	warnedExpire[entry.key] = stamp
+	if PlaySound then pcall(PlaySound, EXPIRING_SOUND) end
+end
+
 -- ---------------------------------------------------------------- words
 
-local fr = GetLocale() == "frFR"
-ns.fr = fr
-ns.L = fr and {
-	title = "Réglages des buffs",
-	help = "/buff : réglages · /buff edit : mode édition · /buff test · /buff reset (positions)",
-	locked = "mode édition fermé : les buffs ne bougent plus et laissent passer les clics.",
-	unlocked = "mode édition : glisse les cadres pour les placer, /buff edit pour le fermer.",
-	testOn = "mode test : des buffs factices dans chaque afficheur. /buff test pour l'arrêter.",
-	testOff = "mode test arrêté.",
-	reset = "positions remises au centre.",
-	icons = "Buffs suivis",
-	bars = "Barres suivies",
-	none = "Non affichés",
-	iconsTip = "En gros au milieu de l'écran, en icônes.",
-	barsTip = "En barres qui se vident, avec le nom.",
-	noneTip = "Glisse un buff vers le haut pour le suivre.",
-	dropHere = "Glisse un buff ici",
-	empty = "Aucun",
-	showAll = "Tout suivre",
-	hideAll = "Ne rien suivre",
-	search = "Chercher un buff",
-	results = "Résultats",
-	display = "Affichage",
-	editMode = "Mode édition",
-	editOn = "Fermer l'édition",
-	test = "Test",
-	size = "Taille",
-	spacing = "Espacement",
-	perRow = "Par ligne",
-	alpha = "Opacité",
-	width = "Largeur",
-	height = "Hauteur",
-	orient = "Sens",
-	horizontal = "Horizontal",
-	vertical = "Vertical",
-	grow = "Pousse",
-	growDown = "Vers le bas",
-	growUp = "Vers le haut",
-	timer = "Minuteur",
-	name = "Nom",
-	icon = "Icône",
-	missing = "Montrer les manquants",
-	alerts = "Alerte si manquant",
-	asIcon = "Suivre en icône",
-	asBar = "Suivre en barre",
-	asNone = "Ne pas afficher",
-	missingTip = "Manquant",
-	clickTip = "Clic droit : ne plus le montrer manquant",
-	dragTip = "Glisser : déplacer · Clic droit : options",
-	noneSeen = "Les buffs que tu reçois et que l'addon ne connaît pas arrivent ici.",
-	welcome = "|cffffd200/buff|r ouvre sa fenêtre : choisis les buffs affichés en gros au milieu de l'écran. Ceux qui te manquent (les tiens à lancer, bouffe, flacon) y sont grisés.",
-	silenced = "%s n'est plus montré manquant. Pour annuler : |cffffd200/buff|r, clic droit sur le buff, coche « %s ».",
-}
-	or {
-		title = "Buff settings",
-		help = "/buff: settings · /buff edit: edit mode · /buff test · /buff reset (positions)",
-		locked = "edit mode closed: the buffs stay put and let clicks through.",
-		unlocked = "edit mode: drag the frames to place them, /buff edit to close it.",
-		testOn = "test mode: stand-in buffs in every viewer. /buff test to stop it.",
-		testOff = "test mode off.",
-		reset = "positions back in the middle.",
-		icons = "Tracked buffs",
-		bars = "Tracked bars",
-		none = "Not displayed",
-		iconsTip = "Big in the middle of the screen, as icons.",
-		barsTip = "As draining bars, with their name.",
-		noneTip = "Drag a buff up to track it.",
-		dropHere = "Drag a buff here",
-		empty = "None",
-		showAll = "Track all",
-		hideAll = "Track none",
-		search = "Search a buff",
-		results = "Results",
-		display = "Display",
-		editMode = "Edit mode",
-		editOn = "Close edit mode",
-		test = "Test",
-		size = "Size",
-		spacing = "Spacing",
-		perRow = "Per row",
-		alpha = "Opacity",
-		width = "Width",
-		height = "Height",
-		orient = "Orientation",
-		horizontal = "Horizontal",
-		vertical = "Vertical",
-		grow = "Grows",
-		growDown = "Down",
-		growUp = "Up",
-		timer = "Timer",
-		name = "Name",
-		icon = "Icon",
-		missing = "Show the missing ones",
-		alerts = "Alert when missing",
-		asIcon = "Track as icon",
-		asBar = "Track as bar",
-		asNone = "Do not display",
-		missingTip = "Missing",
-		clickTip = "Right-click: stop showing it as missing",
-		dragTip = "Drag: move · Right-click: options",
-		noneSeen = "The buffs you get that the addon does not know land here.",
-		welcome = "|cffffd200/buff|r opens its window: choose which buffs show big in the middle of the screen. The ones you are missing (yours to cast, food, flask) show there greyed.",
-		silenced = "%s is no longer shown as missing. To undo: |cffffd200/buff|r, right-click the buff, tick \"%s\".",
-	}
+-- ns.L and ns.T come from Locales.lua (all 11 game languages).
+function ns.CategoryName(c)
+	return ns.L["cat_" .. c.key] or (ns.fr and c.fr or c.en)
+end
 
-function ns.CategoryName(c) return fr and c.fr or c.en end
+-- ---------------------------------------------------------------- addon menu (TOC, taint-free)
+
+function CyclopBuff_OnAddonCompartmentClick(_, inputData)
+	if not db then return end
+	local btn = type(inputData) == "table" and inputData.buttonName or inputData
+	if btn == "RightButton" then
+		ns.SetEditing(not ns.Editing())
+	elseif ns.Options then
+		ns.Options.Toggle()
+	end
+end
+
+function CyclopBuff_OnAddonCompartmentEnter(_, line)
+	if not GameTooltip then return end
+	GameTooltip:SetOwner(line, "ANCHOR_LEFT")
+	if GameTooltip_SetTitle then GameTooltip_SetTitle(GameTooltip, "Buff") else GameTooltip:AddLine("Buff", 1, 0.82, 0) end
+	GameTooltip:AddLine(ns.L.compTip, 1, 1, 1)
+	GameTooltip:Show()
+end
+
+function CyclopBuff_OnAddonCompartmentLeave()
+	if GameTooltip then GameTooltip:Hide() end
+end
 
 -- ---------------------------------------------------------------- commands
 
@@ -477,6 +418,10 @@ SlashCmdList.CYCLOPBUFF = function(msg)
 	elseif cmd == "test" then
 		ns.test = not ns.test
 		say(ns.test and ns.L.testOn or ns.L.testOff)
+		ns.Refresh()
+	elseif cmd == "sound" or cmd == "son" then
+		db.sound = not db.sound
+		say(db.sound and ns.L.soundOn or ns.L.soundOff)
 		ns.Refresh()
 	elseif cmd == "reset" then
 		db.pos, db.barPos = nil, nil
@@ -516,13 +461,14 @@ function ns.Upgrade(saved, fresh)
 	if saved.size then saved.icons.size, saved.size = saved.size, nil end
 	if saved.missing ~= nil then saved.icons.missing, saved.missing = saved.missing, nil end
 	if saved.locked == nil then saved.locked = true end
+	if saved.sound == nil then saved.sound = false end
 	return saved
 end
 
 -- ---------------------------------------------------------------- events
 
 local events = CreateFrame("Frame")
-for _, event in ipairs({ "PLAYER_LOGIN", "UNIT_AURA", "PLAYER_ENTERING_WORLD" }) do
+for _, event in ipairs({ "PLAYER_LOGIN", "UNIT_AURA", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED" }) do
 	pcall(events.RegisterEvent, events, event)
 end
 events:SetScript("OnEvent", function(_, event, unit)
@@ -549,6 +495,11 @@ events:SetScript("OnEvent", function(_, event, unit)
 	elseif event == "UNIT_AURA" then
 		-- Only the viewers: the window lists choices, not the auras on.
 		if unit == "player" and ns.Display then ns.Display.Update() end
+	elseif event == "PLAYER_REGEN_ENABLED" then
+		if ns.Display then ns.Display.Update() end
+		if C_Timer and C_Timer.After then
+			C_Timer.After(0.5, function() if ns.Display then ns.Display.Update() end end)
+		end
 	else
 		ns.Refresh()
 	end

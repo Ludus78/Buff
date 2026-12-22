@@ -1,12 +1,26 @@
 ## Interface: 16001
 ## Title: Buff
+## Author: Ludus
 ## Notes: Every buff of the game, big in the middle of the screen: self buffs, cooldowns, group buffs (Fortitude, Intellect, Blessings...), food, flasks and elixirs, potions, scrolls, world buffs, camp and rest buffs, and any other buff you get. Choose them like in the retail Cooldown Manager: drag each buff into tracked icons, tracked bars or not displayed, in the order you want; place both viewers in edit mode, with size, spacing, timer and the missing ones greyed. /buff
 ## Notes-frFR: Tous les buffs du jeu, en gros au milieu de l'écran : buffs perso, cooldowns, buffs de groupe (Robustesse, Intelligence, Bénédictions...), bouffe, flacons et élixirs, potions, parchemins, buffs de monde, buffs de camp et de repos, et tout autre buff reçu. Choisis-les comme dans le Cooldown Manager de Retail : glisse chaque buff en icônes suivies, barres suivies ou non affiché, dans l'ordre voulu ; place les deux afficheurs en mode édition, avec taille, espacement, minuteur et manquants grisés. /buff
-## Version: 1.1.2
+## Notes-deDE: Alle Buffs des Spiels groß in der Bildschirmmitte: Eigenbuffs, Abklingzeiten, Gruppenbuffs, Essen, Fläschchen, Tränke, Rollen, Weltbuffs und mehr. Ziehe jeden Buff in Symbole, Leisten oder ausgeblendet; platziere beide Anzeigen im Bearbeitungsmodus. /buff
+## Notes-esES: Todos los beneficios del juego en grande en el centro de la pantalla: propios, reutilizaciones, grupo, comida, frascos, pociones, pergaminos y buffs de mundo. Arrastra cada beneficio a iconos, barras u ocultos y colócalos en modo edición. /buff
+## Notes-esMX: Todos los beneficios del juego en grande en el centro de la pantalla: propios, reutilizaciones, grupo, comida, frascos, pociones, pergaminos y buffs de mundo. Arrastra cada beneficio a iconos, barras u ocultos y colócalos en modo edición. /buff
+## Notes-itIT: Tutti i buff del gioco in grande al centro dello schermo: personali, recuperi, gruppo, cibo, fiale, pozioni, pergamene e world buff. Trascina ogni buff in icone, barre o nascosti e posizionali in modalità modifica. /buff
+## Notes-ptBR: Todos os buffs do jogo em destaque no meio da tela: próprios, recargas, grupo, comida, frascos, poções, pergaminhos e buffs de mundo. Arraste cada buff para ícones, barras ou ocultos e posicione no modo edição. /buff
+## Notes-ruRU: Все баффы игры крупно по центру экрана: личные, перезарядки, групповые, еда, настои, зелья, свитки и мировые баффы. Перетаскивайте каждый бафф в значки, полосы или скрытые и настраивайте в режиме правки. /buff
+## Notes-koKR: 화면 중앙에 크게 표시하는 모든 버프: 개인 버프, 재사용 대기시간, 파티 버프, 음식, 영약, 물약, 두루마리, 월드 버프. 각 버프를 아이콘, 바, 숨김으로 드래그하고 편집 모드에서 배치하세요. /buff
+## Notes-zhCN: 在屏幕中央放大显示游戏中的所有增益：自身增益、冷却、团队增益、食物、合剂、药水、卷轴与世界增益。像正式服冷却管理器一样拖动分类并在编辑模式下摆放。/buff
+## Notes-zhTW: 在螢幕中央放大顯示遊戲中的所有增益：自身增益、冷卻、團隊增益、食物、精煉、藥水、卷軸與世界增益。像正式服冷卻管理器一樣拖動分類並在編輯模式下擺放。/buff
+## Version: 1.2.0
 ## IconTexture: Interface\Icons\Spell_Holy_WordFortitude
+## AddonCompartmentFunc: CyclopBuff_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: CyclopBuff_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: CyclopBuff_OnAddonCompartmentLeave
 ## SavedVariables: CyclopBuffDB
 
 Data.lua
+Locales.lua
 Core.lua
 Display.lua
 Options.lua

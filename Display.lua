@@ -158,14 +158,25 @@ end
 
 local function iconTime(b, now, o)
 	local s = b.data
-	if not o.timer or s.missing or s.expires == 0 or s.duration == 0 then
+	if s.missing or s.expires == 0 or s.duration == 0 then
 		b.time:SetText("")
 		return
 	end
 	if s.fake and s.expires <= now then s.expires = now + s.duration end -- stand-ins start again
 	local left = math.max(0, s.expires - now)
-	b.time:SetText(ns.Display.Format(left))
-	timeColor(b.time, left)
+	local c = COLORS[s.entry.cat] or COLORS.seen
+	if left > 0 and left < 10 then
+		b:SetBackdropBorderColor(1, 0.25, 0.25, 1)
+		if not s.fake and s.duration >= 15 and ns.NotifyExpiring then ns.NotifyExpiring(s.entry, s.expires) end
+	else
+		b:SetBackdropBorderColor(c[1], c[2], c[3], 1)
+	end
+	if o.timer then
+		b.time:SetText(ns.Display.Format(left))
+		timeColor(b.time, left)
+	else
+		b.time:SetText("")
+	end
 end
 
 local function fillIcon(b, s, o, now)
@@ -249,12 +260,19 @@ local function barTime(b, now, o)
 	local s = b.data
 	if s.missing or s.expires == 0 or s.duration == 0 then
 		b.bar:SetValue(s.missing and 0 or 1)
+		b:SetBackdropBorderColor(0, 0, 0, 1)
 		b.time:SetText("")
 		return
 	end
 	if s.fake and s.expires <= now then s.expires = now + s.duration end -- stand-ins start again
 	local left = math.max(0, s.expires - now)
 	b.bar:SetValue(left / s.duration)
+	if left > 0 and left < 10 then
+		b:SetBackdropBorderColor(1, 0.25, 0.25, 1)
+		if not s.fake and s.duration >= 15 and ns.NotifyExpiring then ns.NotifyExpiring(s.entry, s.expires) end
+	else
+		b:SetBackdropBorderColor(0, 0, 0, 1)
+	end
 	if o.timer then
 		b.time:SetText(ns.Display.Format(left))
 		timeColor(b.time, left)
@@ -279,7 +297,8 @@ local function fillBar(b, s, o, now)
 	local fs = math.max(9, math.floor(o.height * 0.5))
 	font(b.name, fs)
 	font(b.time, fs)
-	b.name:SetText(o.name and ns.Name(s.entry) or "")
+	local stacks = (s.count and s.count > 1) and (" (x" .. s.count .. ")") or ""
+	b.name:SetText(o.name and (ns.Name(s.entry) .. stacks) or (stacks ~= "" and ("x" .. s.count) or ""))
 	if s.missing then b.name:SetTextColor(1, 0.45, 0.45) else b.name:SetTextColor(1, 1, 1) end
 	b:SetAlpha(s.missing and 0.6 or 1)
 	barTime(b, now, o)

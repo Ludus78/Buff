@@ -8,7 +8,7 @@ import unittest
 from lupa import lua51
 
 ADDON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-FILES = ("Data.lua", "Core.lua", "Display.lua", "Options.lua")
+FILES = ("Data.lua", "Locales.lua", "Core.lua", "Display.lua", "Options.lua")
 
 API = r"""
 W = { locale = "frFR", printed = {}, frames = {}, buffs = {}, now = 1000, class = "PRIEST", level = 60, version = VERSION,
@@ -378,6 +378,70 @@ class Buff(unittest.TestCase):
     def test_english(self):
         lua, ns = load('W.locale = "enUS"')
         self.assertEqual(ns.CategoryName(ns.CATEGORIES[3]), "Group buffs")
+
+    def test_all_11_locales_complete_and_format_safe(self):
+        import re
+        spec = lambda s: re.findall(r"%[sd]", s.replace("%%", ""))
+        en = self.ns.T.enUS
+        self.assertEqual(len(list(self.ns.T.keys())), 11)
+        for loc, tbl in self.ns.T.items():
+            self.assertEqual(sorted(tbl.keys()), sorted(en.keys()), loc)
+            for k, v in en.items():
+                self.assertEqual(spec(tbl[k]), spec(v), (loc, k))
+                self.assertTrue(tbl[k].strip(), (loc, k))
+        lua, ns = load('W.locale = "deDE"')
+        self.assertEqual(ns.CategoryName(ns.CATEGORIES[3]), "Gruppenbuffs")
+
+    def test_combat_aura_error_never_raises_and_recovers_after_combat(self):
+        self.g.CyclopBuffDB.icons.missing = True
+        self.lua.execute("""
+          real_aura = C_UnitAuras.GetAuraDataByIndex
+          C_UnitAuras.GetAuraDataByIndex = function() error("Auras cannot be accessed when secret") end
+        """)
+        self.g.fire("UNIT_AURA", "player")
+        self.assertEqual(self.shown(), [])
+        self.assertEqual(self.missing(), [])
+        self.lua.execute('C_UnitAuras.GetAuraDataByIndex = real_aura')
+        self.lua.execute('buff(1, { name = "Mot de pouvoir : Robustesse", id = 1243 })')
+        self.g.fire("PLAYER_REGEN_ENABLED")
+        self.assertEqual(self.shown(), ["fortitude"])
+
+    def test_expiring_sound_and_bar_stacks(self):
+        self.lua.execute('W.sounds = 0; function PlaySound() W.sounds = W.sounds + 1 end')
+        self.ns.Move(self.ns.byKey.fortitude, "bar")
+        self.lua.execute('buff(1, { name = "Mot de pouvoir : Robustesse", id = 1243, duration = 60, expires = 1005, count = 3 })')
+        self.g.slash("sound")
+        self.assertTrue(self.g.CyclopBuffDB.sound)
+        self.g.fire("UNIT_AURA", "player")
+        self.assertEqual(self.g.W.sounds, 1)
+        # Same expiration does not spam on ticks.
+        self.ns.Display.ticker.scripts.OnUpdate(self.ns.Display.ticker, 1)
+        self.assertEqual(self.g.W.sounds, 1)
+        # Bar displays stack count.
+        bar_names = [f.text for f in self.g.W.frames.values() if f.text and "(x3)" in str(f.text)]
+        self.assertTrue(bar_names)
+
+    def test_toc_compartment_and_author_without_taint(self):
+        lua, ns = load("""
+          AddonCompartmentFrame = setmetatable({}, { __index = function(_, k) error("taint:" .. k) end })
+        """)
+        with open(os.path.join(ADDON, "Buff.toc"), encoding="utf-8") as f:
+            toc = dict(l[3:].strip().split(": ", 1) for l in f if l.startswith("## ") and ": " in l)
+        self.assertEqual(toc["Author"], "Ludus")
+        g = lua.globals()
+        click = g[toc["AddonCompartmentFunc"]]
+        enter = g[toc["AddonCompartmentFuncOnEnter"]]
+        leave = g[toc["AddonCompartmentFuncOnLeave"]]
+        self.assertTrue(click and enter and leave)
+        self.assertFalse(g.CyclopBuffOptions.shown)
+        click("Buff", "LeftButton")
+        self.assertTrue(g.CyclopBuffOptions.shown)
+        click("Buff", "RightButton")
+        self.assertFalse(g.CyclopBuffDB.locked)
+        enter("Buff", g.UIParent)
+        self.assertTrue(g.GameTooltip.shown)
+        leave("Buff", g.UIParent)
+        self.assertFalse(g.GameTooltip.shown)
 
 
 if __name__ == "__main__":

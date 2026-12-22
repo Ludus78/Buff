@@ -5,7 +5,7 @@
 
 local ADDON, ns = ...
 
-local W, H = 800, 566
+local W, H = 800, 616
 local SLOT, GAP = 38, 6
 local CENTER_W = 336
 local PER_ROW = math.floor((CENTER_W - 8 + GAP) / (SLOT + GAP))
@@ -367,15 +367,22 @@ local function buildDisplay(panel)
 	y = flip(panel, "icon", ns.L.orient, "vertical", ns.L.horizontal, ns.L.vertical, y)
 	y = toggle(panel, "icon", ns.L.timer, "timer", y)
 	y = toggle(panel, "icon", ns.L.missing, "missing", y)
-	y = heading(panel, ns.L.bars, y - 12)
+	y = heading(panel, ns.L.bars, y - 10)
 	y = stepper(panel, "bar", ns.L.width, "width", 100, 500, 20, y)
 	y = stepper(panel, "bar", ns.L.height, "height", 14, 48, 2, y)
+	y = stepper(panel, "bar", ns.L.spacing, "spacing", 0, 20, 1, y)
 	y = stepper(panel, "bar", ns.L.alpha, "alpha", 10, 100, 10, y)
 	y = flip(panel, "bar", ns.L.grow, "up", ns.L.growDown, ns.L.growUp, y)
 	y = toggle(panel, "bar", ns.L.name, "name", y)
 	y = toggle(panel, "bar", ns.L.icon, "icon", y)
 	y = toggle(panel, "bar", ns.L.timer, "timer", y)
-	toggle(panel, "bar", ns.L.missing, "missing", y)
+	y = toggle(panel, "bar", ns.L.missing, "missing", y)
+	local soundCheck = check(panel, ns.L.expiringSound, function(on)
+		db().sound = on
+		ns.Refresh()
+	end)
+	soundCheck:SetPoint("TOPLEFT", -3, y - 6)
+	controls[#controls + 1] = function() soundCheck:SetChecked(db().sound == true) end
 end
 
 -- ---------------------------------------------------------------- the categories
@@ -530,12 +537,15 @@ function ns.Options.Build()
 	panel:SetSize(196, H - 110)
 	panel:SetPoint("TOPRIGHT", -18, -54)
 	buildDisplay(panel)
-	editButton = button(frame, ns.L.editMode, 120, 24)
-	editButton:SetPoint("BOTTOMRIGHT", -94, 16)
+	editButton = button(frame, ns.L.editMode, 94, 24)
+	editButton:SetPoint("BOTTOMRIGHT", -120, 16)
 	editButton:SetScript("OnClick", function() ns.SetEditing(not ns.Editing()) end)
-	local test = button(frame, ns.L.test, 70, 24)
-	test:SetPoint("BOTTOMRIGHT", -18, 16)
+	local test = button(frame, ns.L.test, 48, 24)
+	test:SetPoint("BOTTOMRIGHT", -68, 16)
 	test:SetScript("OnClick", function() SlashCmdList.CYCLOPBUFF("test") end)
+	local reset = button(frame, ns.L.resetBtn, 48, 24)
+	reset:SetPoint("BOTTOMRIGHT", -18, 16)
+	reset:SetScript("OnClick", function() SlashCmdList.CYCLOPBUFF("reset") end)
 
 	-- The icon under the cursor while a buff is dragged.
 	ghost = CreateFrame("Frame", nil, UIParent)
